@@ -121,7 +121,7 @@ async function process(row: Claimed): Promise<void> {
       await pool.query("UPDATE occurrences SET claim_until=$2 WHERE id=$1 AND claimed_action='start' AND state='scheduled'", [row.id, row.end_at]);
       return;
     }
-    const payload = startPayload({ timestamp, title: row.title, bundledID: row.bundled_id, style: row.style,
+    const payload = startPayload({ timestamp, reminderID: row.reminder_id, title: row.title,
       emoji: row.emoji, startAt: row.start_at, dueAt: row.due_at, endAt: row.end_at, timeZone: row.time_zone });
     const result = await sendLiveActivityPush(row.apns_environment, row.push_to_start_token, payload, Math.floor(row.end_at.getTime() / 1000));
     await addPushLog(row, 'start', result, result.ok ? 'sent' : 'failed');

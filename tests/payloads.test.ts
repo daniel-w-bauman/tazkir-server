@@ -14,10 +14,11 @@ describe('Live Activity APNs payloads', () => {
 
   it('starts in Now state when the configured lead is zero', () => {
     const payload = startPayload({
-      timestamp: Math.floor(dueAt.getTime() / 1000), title: 'Fill gas', bundledID: 'gasPump', style: 'parade',
+      timestamp: Math.floor(dueAt.getTime() / 1000), reminderID: 'reminder-123', title: 'Fill gas',
       emoji: ['⛽️'], startAt: dueAt, dueAt, endAt, timeZone: 'UTC',
     });
     expect(payload.aps.event).toBe('start');
+    expect(payload.aps.attributes).toEqual({ reminderID: 'reminder-123', title: 'Fill gas', emoji: ['⛽️'] });
     expect(payload.aps['content-state'].frame).toBe(1);
     expect(payload.aps.alert.body).toBe('Now!');
     expect(payload.aps['input-push-token']).toBe(1);
@@ -25,7 +26,7 @@ describe('Live Activity APNs payloads', () => {
 
   it('uses the reminder time zone for a lead-time start alert', () => {
     const payload = startPayload({
-      timestamp: Math.floor(startAt.getTime() / 1000), title: 'Fill gas', bundledID: 'gasPump', style: 'parade',
+      timestamp: Math.floor(startAt.getTime() / 1000), reminderID: 'reminder-123', title: 'Fill gas',
       emoji: ['⛽️'], startAt, dueAt, endAt, timeZone: 'America/Los_Angeles',
     });
     expect(payload.aps.alert.body).toBe('Coming up at 12:00 AM');

@@ -13,7 +13,7 @@ function reminderTime(date: Date, timeZone: string): string {
 }
 
 export function startPayload(input: {
-  timestamp: number; title: string; bundledID: string; style: string; emoji: string[];
+  timestamp: number; reminderID: string; title: string; emoji: string[];
   startAt: Date; dueAt: Date; endAt: Date; timeZone: string;
 }) {
   const now = input.dueAt.getTime() <= input.timestamp * 1000;
@@ -21,7 +21,7 @@ export function startPayload(input: {
     timestamp: input.timestamp,
     event: 'start',
     'attributes-type': 'ReminderActivityAttributes',
-    attributes: { title: input.title, bundledID: input.bundledID, style: input.style, emoji: input.emoji },
+    attributes: { reminderID: input.reminderID, title: input.title, emoji: input.emoji },
     'content-state': liveActivityContentState(input.startAt, input.dueAt, now ? 1 : 0),
     'stale-date': seconds(input.endAt),
     'input-push-token': 1,
