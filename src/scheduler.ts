@@ -58,6 +58,9 @@ async function claimOne(now = new Date()): Promise<Claimed | null> {
 }
 
 async function addPushLog(row: Claimed, kind: 'start'|'due'|'end', result: ApnsResult | null, status: string, reason?: string) {
+  console.log(JSON.stringify({ msg: 'push', occurrence: row.id, reminder: row.reminder_id, kind, status,
+    apnsStatus: result && !result.ok ? result.status : result ? 200 : null,
+    reason: reason ?? (result && !result.ok ? result.reason : undefined) }));
   await pool.query(
     'INSERT INTO push_log (occurrence_id,kind,apns_id,status,reason,attempt) VALUES ($1,$2,$3,$4,$5,(SELECT count(*)+1 FROM push_log WHERE occurrence_id=$1 AND kind=$2))',
     [row.id, kind, result?.ok ? result.apnsId : null, status, (reason ?? (result && !result.ok ? result.reason : null))?.slice(0, 128) ?? null],

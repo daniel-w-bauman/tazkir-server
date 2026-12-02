@@ -79,6 +79,8 @@ async function requireDevice(request: AuthenticatedRequest): Promise<string> {
 }
 
 async function recordPush(occurrenceId: string, kind: 'start' | 'due' | 'end', result: Awaited<ReturnType<typeof sendLiveActivityPush>>): Promise<void> {
+  console.log(JSON.stringify({ msg: 'push', occurrence: occurrenceId, kind, status: result.ok ? 'sent' : 'failed',
+    apnsStatus: result.ok ? 200 : result.status, reason: result.ok ? undefined : result.reason }));
   await pool.query(
     'INSERT INTO push_log (occurrence_id, kind, apns_id, status, reason) VALUES ($1,$2,$3,$4,$5)',
     [occurrenceId, kind, result.ok ? result.apnsId : null, result.ok ? 'sent' : 'failed', result.ok ? null : result.reason.slice(0, 128)],
@@ -170,20 +172,38 @@ export async function buildServer() {
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', [reminderId]);
-      const existing = await client.query<{ device_id: string }>(
-        'SELECT device_id FROM reminders WHERE id=$1 FOR UPDATE', [reminderId],
+      const existing = await client.query<{
+        device_id: string; local_date_time: string; time_zone: string; recurrence_type: string;
+        recurrence_n: number | null; is_active: boolean; lead_minutes: number; deleted_at: Date | null;
+      }>(
+        `SELECT device_id,to_char(local_date_time,'YYYY-MM-DD"T"HH24:MI') AS local_date_time,time_zone,
+           recurrence_type,recurrence_n,is_active,lead_minutes,deleted_at
+         FROM reminders WHERE id=$1 FOR UPDATE`, [reminderId],
       );
-      if (existing.rows[0] && existing.rows[0].device_id !== deviceId) throw new HttpError(404, 'Reminder not found');
-      const prior = await client.query<ActivityOccurrence>(
-        `SELECT o.* FROM occurrences o JOIN reminders r ON r.id=o.reminder_id
-         WHERE r.id=$1 AND r.device_id=$2 AND o.state IN ('started','alerted') FOR UPDATE OF o`,
-        [reminderId, deviceId],
-      );
-      endings.push(...prior.rows);
-      await client.query(
-        `UPDATE occurrences SET state='ended', end_reason='cancelled', claimed_action=NULL, claim_until=NULL
-         WHERE reminder_id=$1 AND state <> 'ended'`, [reminderId],
-      );
+      const current = existing.rows[0];
+      if (current && current.device_id !== deviceId) throw new HttpError(404, 'Reminder not found');
+      // The app re-PUTs every reminder on each launch, including the
+      // background launch iOS does right after a push-to-start (to hand the
+      // app the new activity's update token). Cancelling occurrences on that
+      // no-op resync ended the just-started Live Activity within seconds, so
+      // only reset occurrences when the schedule actually changed.
+      const requestedN = body.recurrence.type === 'everyNDays' ? body.recurrence.n : null;
+      const scheduleUnchanged = !!current && current.deleted_at === null
+        && current.local_date_time === body.localDateTime && current.time_zone === body.timeZone
+        && current.recurrence_type === body.recurrence.type && (current.recurrence_n ?? null) === requestedN
+        && current.is_active === body.isActive && current.lead_minutes === (body.liveActivity.leadMinutes ?? 0);
+      if (!scheduleUnchanged) {
+        const prior = await client.query<ActivityOccurrence>(
+          `SELECT o.* FROM occurrences o JOIN reminders r ON r.id=o.reminder_id
+           WHERE r.id=$1 AND r.device_id=$2 AND o.state IN ('started','alerted') FOR UPDATE OF o`,
+          [reminderId, deviceId],
+        );
+        endings.push(...prior.rows);
+        await client.query(
+          `UPDATE occurrences SET state='ended', end_reason='cancelled', claimed_action=NULL, claim_until=NULL
+           WHERE reminder_id=$1 AND state <> 'ended'`, [reminderId],
+        );
+      }
       await client.query(
         `INSERT INTO reminders (id,device_id,title,local_date_time,time_zone,recurrence_type,recurrence_n,is_active,
            bundled_id,style,emoji,lead_minutes,updated_at,deleted_at)
@@ -199,7 +219,14 @@ export async function buildServer() {
       );
       const owner = await client.query('SELECT device_id FROM reminders WHERE id=$1', [reminderId]);
       if (owner.rowCount === 0 || owner.rows[0].device_id !== deviceId) throw new HttpError(404, 'Reminder not found');
-      if (dueAt && body.isActive) {
+      // With an unchanged schedule, keep what's in flight: don't add an
+      // occurrence if one is still live, or if this due time was already
+      // handled (e.g. marked done).
+      const keepExisting = scheduleUnchanged && dueAt !== null && ((await client.query(
+        `SELECT 1 FROM occurrences WHERE reminder_id=$1 AND (state <> 'ended' OR due_at=$2) LIMIT 1`,
+        [reminderId, dueAt],
+      )).rowCount ?? 0) > 0;
+      if (dueAt && body.isActive && !keepExisting) {
         const leadMs = effectiveLeadMinutes(body.liveActivity.leadMinutes ?? 0, config.GRACE_PERIOD_MINUTES) * 60_000;
         await client.query(
           `INSERT INTO occurrences (id,reminder_id,due_at,start_at,end_at,state)
