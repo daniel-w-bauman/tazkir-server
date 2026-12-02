@@ -1,3 +1,5 @@
+import { config } from './config.js';
+
 function seconds(date: Date): number {
   return Math.floor(date.getTime() / 1000);
 }
@@ -5,7 +7,13 @@ function seconds(date: Date): number {
 export function liveActivityContentState(startDate: Date, fireDate: Date, frame: number) {
   // The iOS app must decode these values as Unix seconds (not Swift's default
   // reference-date encoding) as called out in server-spec.md.
-  return { startDate: seconds(startDate), fireDate: seconds(fireDate), frame };
+  // windowEnd: once due, the app's progress bar fills from fireDate to here,
+  // so a due activity keeps visibly moving without the app running.
+  const windowMinutes = Math.min(config.PROGRESS_WINDOW_MINUTES, config.GRACE_PERIOD_MINUTES);
+  return {
+    startDate: seconds(startDate), fireDate: seconds(fireDate), frame,
+    windowEnd: seconds(fireDate) + windowMinutes * 60,
+  };
 }
 
 function reminderTime(date: Date, timeZone: string): string {

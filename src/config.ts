@@ -12,6 +12,9 @@ const envSchema = z.object({
   APNS_TOPIC: z.string().default('com.danielbauman.tazkir.push-type.liveactivity'),
   SCHEDULER_INTERVAL_MS: z.coerce.number().int().min(1000).default(15000),
   GRACE_PERIOD_MINUTES: z.coerce.number().int().min(1).max(480).default(60),
+  // How long after the due time the Live Activity's progress bar keeps
+  // filling (capped at the grace period, when the activity ends).
+  PROGRESS_WINDOW_MINUTES: z.coerce.number().int().min(1).max(480).default(20),
   DEVICE_REGISTRATION_LIMIT: z.coerce.number().int().min(1).default(10),
 });
 

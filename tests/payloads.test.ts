@@ -9,6 +9,7 @@ describe('Live Activity APNs payloads', () => {
   it('encodes content-state dates as Unix seconds', () => {
     expect(liveActivityContentState(startAt, dueAt, 1)).toEqual({
       startDate: Math.floor(startAt.getTime() / 1000), fireDate: Math.floor(dueAt.getTime() / 1000), frame: 1,
+      windowEnd: Math.floor(dueAt.getTime() / 1000) + 20 * 60,
     });
   });
 
