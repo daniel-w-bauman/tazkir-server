@@ -27,18 +27,18 @@ async function claimOne(now = new Date()): Promise<Claimed | null> {
           r.title,r.time_zone,r.bundled_id,r.style,r.emoji,
           d.id AS device_id,d.apns_environment,d.push_to_start_token,
           CASE
-            WHEN o.state='scheduled' AND o.due_at < $1 - ($2::int * interval '1 minute') THEN 'missed'
-            WHEN o.state='started' AND o.due_at < $1 - ($2::int * interval '1 minute') THEN 'missed'
-            WHEN o.state='scheduled' AND o.start_at <= $1 THEN 'start'
-            WHEN o.state='started' AND o.due_at <= $1 THEN 'due'
-            WHEN o.state IN ('started','alerted') AND o.end_at <= $1 THEN 'end'
+            WHEN o.state='scheduled' AND o.due_at < ($1::timestamptz - ($2::int * interval '1 minute')) THEN 'missed'
+            WHEN o.state='started' AND o.due_at < ($1::timestamptz - ($2::int * interval '1 minute')) THEN 'missed'
+            WHEN o.state='scheduled' AND o.start_at <= $1::timestamptz THEN 'start'
+            WHEN o.state='started' AND o.due_at <= $1::timestamptz THEN 'due'
+            WHEN o.state IN ('started','alerted') AND o.end_at <= $1::timestamptz THEN 'end'
           END AS claimed_action
        FROM occurrences o JOIN reminders r ON r.id=o.reminder_id JOIN devices d ON d.id=r.device_id
        WHERE r.is_active=true AND r.deleted_at IS NULL AND o.state IN ('scheduled','started','alerted')
-         AND (o.claim_until IS NULL OR o.claim_until < $1)
-         AND ((o.state='scheduled' AND (o.start_at <= $1 OR o.due_at < $1 - ($2::int * interval '1 minute')))
-           OR (o.state='started' AND o.due_at <= $1)
-           OR (o.state IN ('started','alerted') AND o.end_at <= $1))
+         AND (o.claim_until IS NULL OR o.claim_until < $1::timestamptz)
+         AND ((o.state='scheduled' AND (o.start_at <= $1::timestamptz OR o.due_at < ($1::timestamptz - ($2::int * interval '1 minute'))))
+           OR (o.state='started' AND o.due_at <= $1::timestamptz)
+           OR (o.state IN ('started','alerted') AND o.end_at <= $1::timestamptz))
        ORDER BY COALESCE(o.start_at,o.due_at),o.created_at
        LIMIT 1 FOR UPDATE OF o SKIP LOCKED`,
       [now, config.GRACE_PERIOD_MINUTES],
