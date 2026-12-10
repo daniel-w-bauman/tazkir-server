@@ -52,7 +52,11 @@ function sessionFor(host: string): ClientHttp2Session {
   return session;
 }
 
-async function sendOnce(host: string, token: string, payload: unknown, expiration: number): Promise<ApnsResult> {
+type PushKind = { pushType: 'liveactivity' | 'alert'; topic: string };
+const LIVE_ACTIVITY: PushKind = { pushType: 'liveactivity', topic: config.APNS_TOPIC };
+const ALERT: PushKind = { pushType: 'alert', topic: config.APNS_BUNDLE_ID };
+
+async function sendOnce(kind: PushKind, host: string, token: string, payload: unknown, expiration: number): Promise<ApnsResult> {
   const client = sessionFor(host);
   const jwt = await providerToken();
   const body = JSON.stringify(payload);
@@ -61,8 +65,8 @@ async function sendOnce(host: string, token: string, payload: unknown, expiratio
       ':method': 'POST',
       ':path': `/3/device/${token}`,
       authorization: `bearer ${jwt}`,
-      'apns-push-type': 'liveactivity',
-      'apns-topic': config.APNS_TOPIC,
+      'apns-push-type': kind.pushType,
+      'apns-topic': kind.topic,
       'apns-priority': '10',
       'apns-expiration': String(expiration),
       'content-type': 'application/json',
@@ -88,7 +92,8 @@ async function sendOnce(host: string, token: string, payload: unknown, expiratio
   });
 }
 
-export async function sendLiveActivityPush(
+async function send(
+  kind: PushKind,
   environment: ApnsEnvironment,
   token: string,
   payload: unknown,
@@ -96,15 +101,41 @@ export async function sendLiveActivityPush(
 ): Promise<ApnsResult> {
   const host = environment === 'sandbox' ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com';
   try {
-    let result = await sendOnce(host, token, payload, expiration);
+    let result = await sendOnce(kind, host, token, payload, expiration);
     if (!result.ok && result.status === 403) {
       cachedJwt = undefined;
-      result = await sendOnce(host, token, payload, expiration);
+      result = await sendOnce(kind, host, token, payload, expiration);
     }
     return result;
   } catch (error) {
     return { ok: false, status: 0, reason: error instanceof Error ? error.message : 'APNs request failed', retryable: true };
   }
+}
+
+/** Push-to-start, update and end pushes for Live Activities. */
+export async function sendLiveActivityPush(
+  environment: ApnsEnvironment,
+  token: string,
+  payload: unknown,
+  expiration: number,
+): Promise<ApnsResult> {
+  return send(LIVE_ACTIVITY, environment, token, payload, expiration);
+}
+
+/** Regular notification (banner/sound, optionally content-available) to the
+ * app's device token. Same .p8 key; topic is the plain bundle ID. */
+export async function sendAlertPush(
+  environment: ApnsEnvironment,
+  token: string,
+  payload: unknown,
+  expiration: number,
+): Promise<ApnsResult> {
+  return send(ALERT, environment, token, payload, expiration);
+}
+
+/** The device token is gone for good (app deleted, token rotated). */
+export function isDeadToken(result: ApnsResult): boolean {
+  return !result.ok && (result.status === 410 || result.reason === 'BadDeviceToken' || result.reason === 'Unregistered');
 }
 
 export function resetApnsTokenForTests(): void {

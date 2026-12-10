@@ -10,7 +10,7 @@ type Claimed = {
   state: 'scheduled'|'started'|'alerted'; claimed_action: 'start'|'due'|'end'|'missed';
   activity_id: string | null; update_token: string | null; last_timestamp: string;
   title: string; time_zone: string;
-  bundled_id: string; style: string; emoji: string[];
+  bundled_id: string; style: string; emoji: string[]; sender_username: string | null;
   device_id: string; apns_environment: ApnsEnvironment; push_to_start_token: string | null;
 };
 
@@ -24,7 +24,7 @@ async function claimOne(now = new Date()): Promise<Claimed | null> {
     await client.query('BEGIN');
     const selected = await client.query<Claimed>(
       `SELECT o.id,o.reminder_id,o.due_at,o.start_at,o.end_at,o.state,o.activity_id,o.update_token,o.last_timestamp,
-          r.title,r.time_zone,r.bundled_id,r.style,r.emoji,
+          r.title,r.time_zone,r.bundled_id,r.style,r.emoji,r.sender_username,
           d.id AS device_id,d.apns_environment,d.push_to_start_token,
           CASE
             WHEN o.state='scheduled' AND o.due_at < ($1::timestamptz - ($2::int * interval '1 minute')) THEN 'missed'
@@ -125,7 +125,8 @@ async function process(row: Claimed): Promise<void> {
       return;
     }
     const payload = startPayload({ timestamp, reminderID: row.reminder_id, title: row.title,
-      emoji: row.emoji, startAt: row.start_at, dueAt: row.due_at, endAt: row.end_at, timeZone: row.time_zone });
+      emoji: row.emoji, startAt: row.start_at, dueAt: row.due_at, endAt: row.end_at, timeZone: row.time_zone,
+      sender: row.sender_username });
     const result = await sendLiveActivityPush(row.apns_environment, row.push_to_start_token, payload, Math.floor(row.end_at.getTime() / 1000));
     await addPushLog(row, 'start', result, result.ok ? 'sent' : 'failed');
     if (result.ok) {
